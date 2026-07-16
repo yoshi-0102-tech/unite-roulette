@@ -1,0 +1,29 @@
+flowchart TB
+    subgraph Dev["開発"]
+        Vite["Vite 8<br/>dev server / build"]
+    end
+
+    subgraph Browser["ブラウザ（クライアントのみで完結）"]
+        App["App.tsx<br/>（pokemon state を一元管理）"]
+        Roulette["Roulette.tsx<br/>抽選画面＋演出"]
+        Editor["Editor.tsx<br/>編集画面"]
+        Draw["lib/draw.ts<br/>抽選ロジック（純粋関数）"]
+        Storage["lib/storage.ts<br/>保存・入出力・検証"]
+        LS[("localStorage<br/>unite-roulette:pokemon<br/>unite-roulette:players")]
+        Seed["data/pokemon.json + pokemon.ts<br/>初期データ（ビルド時に同梱）"]
+    end
+
+    subgraph Host["ホスティング"]
+        Vercel["Vercel<br/>静的ホスティング"]
+    end
+
+    Dev -- "npm run build" --> Vercel
+    Vercel -- "main へ push で自動デプロイ" --> Browser
+    Seed -- "初回のみ読み込み" --> App
+    App --> Roulette
+    App --> Editor
+    Roulette --> Draw
+    Editor --> Storage
+    App --> Storage
+    Storage <--> LS
+    Editor -- "JSON書き出し/読み込み" --> User(["利用者のPC<br/>（ファイル）"])

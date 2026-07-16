@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant U as 利用者
+    participant R as Roulette.tsx
+    participant D as lib/draw.ts<br/>(drawTeam, 純粋関数)
+    participant S as App.tsx state
+
+    Note over U,S: 起動時: App.tsx が loadPokemon() で localStorage → なければ SEED_POKEMON
+
+    U->>R: 人数・プレイヤー名・ロール指定を入力
+    U->>R: 「🎲 抽選する」をクリック
+    R->>D: drawTeam(pool=pokemon, slots)
+    activate D
+    Note right of D: 枠ごとに<br/>1) usedId除外<br/>2) ロール一致で絞込み<br/>3) pickRandom でポケモン決定<br/>4) linkedMoves/freeMoves を見て技を決定
+    D-->>R: DrawOutcome（ok:true→results / ok:false→error）
+    deactivate D
+
+    alt 成功
+        R->>R: setResults(results) + setLockedCount(0)
+        loop 1人ずつ順に確定（FIRST_LOCK, LOCK_STEP のタイマー）
+            R->>U: 名前パラパラ演出 → 1人確定して表示
+        end
+    else 候補不足
+        R->>U: エラーメッセージ表示（例: ○人目に割り当てられるポケモンが足りません）
+    end
