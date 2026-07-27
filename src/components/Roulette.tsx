@@ -8,8 +8,16 @@ import {
   type SlotConstraint,
 } from "../data/types";
 import { drawRoles, drawTeam, redrawRole, redrawSlot } from "../lib/draw";
-import { loadExcludedIds, saveExcludedIds } from "../lib/storage";
+import {
+  loadExcludedIds,
+  loadHistory,
+  saveExcludedIds,
+  saveHistory,
+  type HistoryEntry,
+} from "../lib/storage";
+import { Confetti, type ConfettiHandle } from "./Confetti";
 import { ExcludePicker } from "./ExcludePicker";
+import { History } from "./History";
 
 // しばりの選択肢。先頭は「おまかせ」。
 const CONSTRAINT_OPTIONS: { value: SlotConstraint; label: string }[] = [
@@ -43,6 +51,10 @@ function loadNames(): string[] {
   return Array(5).fill("");
 }
 
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 // 抽選結果。モードによってポケモン付きかロールだけかが変わる。
 type RouletteResults =
   | { kind: "pokemon"; withMoves: boolean; items: DrawResult[] }
@@ -52,7 +64,7 @@ type RouletteResults =
 const ROLL_INTERVAL = 70; // 名前が切り替わる速さ
 const FIRST_LOCK = 700; // 1人目が確定するまで
 const LOCK_STEP = 260; // 次の1人が確定するまでの間隔
-const REROLL_LOCK = 700; // 振り直し1件が確定するまで
+const REROLL_LOCK = 900; // 振り直し1件が確定するまで
 
 /** 抽選画面。抽選対象のポケモン一覧を props で受け取る。 */
 export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
@@ -72,10 +84,20 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
   const [rerollingIndex, setRerollingIndex] = useState<number | null>(null);
   // 名前をパラパラ切り替えるための再描画トリガー（値は使わない）。
   const [, setRollTick] = useState(0);
+  // 直近の抽選履歴。
+  const [history, setHistory] = useState<HistoryEntry[]>(loadHistory);
 
   // タイマーを保持しておき、あとで確実に止められるようにする。
   const intervalRef = useRef<number | null>(null);
   const timeoutsRef = useRef<number[]>([]);
+  // 紙吹雪の発射元にする、確定カードのDOM参照。
+  const cardRefs = useRef<(HTMLElement | null)[]>([]);
+  const confettiRef = useRef<ConfettiHandle | null>(null);
+  const resultsSectionRef = useRef<HTMLElement | null>(null);
+  // 直前の lockedCount / rerollingIndex（紙吹雪の発火判定・履歴の二重記録防止用）。
+  const prevLockedRef = useRef(0);
+  const prevRerollingRef = useRef<number | null>(null);
+  const recordedRef = useRef(false);
 
   // プレイヤー名は変わるたびに保存する。
   useEffect(() => {
@@ -156,12 +178,16 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
   function handleDraw() {
     clearTimers();
     setRerollingIndex(null);
+    confettiRef.current?.clear();
+    prevLockedRef.current = 0;
+    recordedRef.current = false;
 
     if (mode === "roleOnly") {
       const roles = drawRoles(slots);
       setError(null);
       setResults({ kind: "role", items: roles });
       startRollAnimation(roles.length);
+      scrollToResults();
       return;
     }
 
@@ -178,19 +204,96 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
       items: outcome.results,
     });
     startRollAnimation(outcome.results.length);
+    scrollToResults();
+  }
+
+  function scrollToResults() {
+    requestAnimationFrame(() => {
+      resultsSectionRef.current?.scrollIntoView({
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+        block: "start",
+      });
+    });
   }
 
   // 演出中（まだ全員は確定していない）かどうか。
   const rolling = results !== null && lockedCount < results.items.length;
 
+  // 確定カードの中心座標から紙吹雪を発射する。
+  function burstAt(index: number, big: boolean) {
+    const el = cardRefs.current[index];
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    confettiRef.current?.burst(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2,
+      big ? { count: 90, power: 9 } : { count: 22, power: 6 },
+    );
+  }
+
+  function historyItemsFrom(r: RouletteResults): HistoryEntry["items"] {
+    if (r.kind === "role") {
+      return r.items.map((role) => ({ name: role, role }));
+    }
+    return r.items.map((item) => ({
+      name: item.pokemon.name,
+      role: item.pokemon.role,
+      ...(r.withMoves
+        ? { move1: item.chosenMove1, move2: item.chosenMove2 }
+        : {}),
+    }));
+  }
+
+  // 全員確定のたびに、増えた分だけ紙吹雪を出し、最後まで確定したら履歴に記録する。
+  useEffect(() => {
+    if (!results) {
+      prevLockedRef.current = 0;
+      return;
+    }
+    const prev = prevLockedRef.current;
+    if (lockedCount > prev) {
+      const isFinal = lockedCount === results.items.length;
+      for (let i = prev; i < lockedCount; i++) {
+        burstAt(i, isFinal);
+      }
+      if (isFinal && !recordedRef.current) {
+        recordedRef.current = true;
+        const entry: HistoryEntry = {
+          at: Date.now(),
+          mode,
+          items: historyItemsFrom(results),
+        };
+        setHistory((h) => {
+          const next = [entry, ...h].slice(0, 5);
+          saveHistory(next);
+          return next;
+        });
+      }
+    }
+    prevLockedRef.current = lockedCount;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedCount, results]);
+
+  // 振り直しが完了した（裏から表へ戻った）瞬間に小さく紙吹雪を出す。
+  useEffect(() => {
+    const prev = prevRerollingRef.current;
+    if (prev !== null && rerollingIndex === null) {
+      burstAt(prev, false);
+    }
+    prevRerollingRef.current = rerollingIndex;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rerollingIndex]);
+
   function handleReroll(index: number) {
     if (!results || rolling || rerollingIndex !== null) return;
 
+    let nextResults: RouletteResults;
     if (results.kind === "role") {
       const next = redrawRole(results.items[index]);
       const items = results.items.map((r, i) => (i === index ? next : r));
+      nextResults = { kind: "role", items };
       setError(null);
-      setResults({ kind: "role", items });
+      setResults(nextResults);
     } else {
       const outcome = redrawSlot(activePool, slots, results.items, index);
       if (!outcome.ok) {
@@ -200,8 +303,20 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
       const items = results.items.map((r, i) =>
         i === index ? outcome.result : r,
       );
+      nextResults = { ...results, items };
       setError(null);
-      setResults({ ...results, items });
+      setResults(nextResults);
+    }
+
+    // 直前に確定済みの履歴があれば、その最新エントリを差し替える。
+    if (recordedRef.current) {
+      const updatedItems = historyItemsFrom(nextResults);
+      setHistory((h) => {
+        if (h.length === 0) return h;
+        const next = [{ ...h[0], items: updatedItems }, ...h.slice(1)];
+        saveHistory(next);
+        return next;
+      });
     }
 
     setRerollingIndex(index);
@@ -216,6 +331,11 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
       }
     }, REROLL_LOCK);
     timeoutsRef.current.push(id);
+  }
+
+  function handleClearHistory() {
+    setHistory([]);
+    saveHistory([]);
   }
 
   // パラパラ表示用に、ランダムなポケモン名を1つ返す。
@@ -233,6 +353,8 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
 
   return (
     <>
+      <Confetti ref={confettiRef} />
+
       <section className="panel">
         <div className="field">
           <span className="field__label">抽選モード</span>
@@ -317,7 +439,7 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
       {error && <p className="error">{error}</p>}
 
       {results && (
-        <section className="results">
+        <section className="results" ref={resultsSectionRef}>
           {results.kind === "pokemon"
             ? results.items.map((r, i) => {
                 const isRolling = i >= lockedCount || i === rerollingIndex;
@@ -326,6 +448,9 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
                 return (
                   <article
                     key={i}
+                    ref={(el) => {
+                      cardRefs.current[i] = el;
+                    }}
                     className={
                       "result-card" +
                       (isRolling
@@ -333,43 +458,53 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
                         : ` result-card--locked role-${r.pokemon.role}`)
                     }
                   >
-                    <div className="result-card__head">
-                      <span className="result-card__num">
-                        {i + 1}P{playerName ? ` — ${playerName}` : ""}
-                      </span>
-                      {isRolling ? (
-                        <span className="badge badge--rolling">抽選中</span>
-                      ) : (
-                        <span className={`badge badge--${r.pokemon.role}`}>
-                          {r.pokemon.role}
-                        </span>
-                      )}
+                    <div className="result-card__flip">
+                      <div className="result-card__face result-card__face--front">
+                        <div className="result-card__head">
+                          <span className="result-card__num">
+                            {i + 1}P{playerName ? ` — ${playerName}` : ""}
+                          </span>
+                          <span className={`badge badge--${r.pokemon.role}`}>
+                            {r.pokemon.role}
+                          </span>
+                        </div>
+                        <h2 className="result-card__name">
+                          {r.pokemon.name}
+                        </h2>
+                        {results.withMoves && (
+                          <dl className="result-card__moves">
+                            <div>
+                              <dt>わざ1</dt>
+                              <dd>{r.chosenMove1}</dd>
+                            </div>
+                            <div>
+                              <dt>わざ2</dt>
+                              <dd>{r.chosenMove2}</dd>
+                            </div>
+                          </dl>
+                        )}
+                        {showReroll && (
+                          <button
+                            type="button"
+                            className="result-card__redraw"
+                            onClick={() => handleReroll(i)}
+                            disabled={rerollDisabled}
+                          >
+                            ↻ 振り直し
+                          </button>
+                        )}
+                      </div>
+                      <div className="result-card__face result-card__face--back">
+                        <div className="result-card__head">
+                          <span className="result-card__num">
+                            {i + 1}P{playerName ? ` — ${playerName}` : ""}
+                          </span>
+                          <span className="badge badge--rolling">抽選中</span>
+                        </div>
+                        <div className="result-card__pokeball" />
+                        <p className="result-card__peek">{randomName()}</p>
+                      </div>
                     </div>
-                    <h2 className="result-card__name">
-                      {isRolling ? randomName() : r.pokemon.name}
-                    </h2>
-                    {results.withMoves && (
-                      <dl className="result-card__moves">
-                        <div>
-                          <dt>わざ1</dt>
-                          <dd>{isRolling ? "—" : r.chosenMove1}</dd>
-                        </div>
-                        <div>
-                          <dt>わざ2</dt>
-                          <dd>{isRolling ? "—" : r.chosenMove2}</dd>
-                        </div>
-                      </dl>
-                    )}
-                    {showReroll && (
-                      <button
-                        type="button"
-                        className="result-card__redraw"
-                        onClick={() => handleReroll(i)}
-                        disabled={rerollDisabled}
-                      >
-                        ↻ 振り直し
-                      </button>
-                    )}
                   </article>
                 );
               })
@@ -380,6 +515,9 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
                 return (
                   <article
                     key={i}
+                    ref={(el) => {
+                      cardRefs.current[i] = el;
+                    }}
                     className={
                       "result-card" +
                       (isRolling
@@ -387,34 +525,46 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
                         : ` result-card--locked role-${role}`)
                     }
                   >
-                    <div className="result-card__head">
-                      <span className="result-card__num">
-                        {i + 1}P{playerName ? ` — ${playerName}` : ""}
-                      </span>
-                      {isRolling ? (
-                        <span className="badge badge--rolling">抽選中</span>
-                      ) : (
-                        <span className={`badge badge--${role}`}>{role}</span>
-                      )}
+                    <div className="result-card__flip">
+                      <div className="result-card__face result-card__face--front">
+                        <div className="result-card__head">
+                          <span className="result-card__num">
+                            {i + 1}P{playerName ? ` — ${playerName}` : ""}
+                          </span>
+                          <span className={`badge badge--${role}`}>
+                            {role}
+                          </span>
+                        </div>
+                        <h2 className="result-card__name">{role}</h2>
+                        {showReroll && (
+                          <button
+                            type="button"
+                            className="result-card__redraw"
+                            onClick={() => handleReroll(i)}
+                            disabled={rerollDisabled}
+                          >
+                            ↻ 振り直し
+                          </button>
+                        )}
+                      </div>
+                      <div className="result-card__face result-card__face--back">
+                        <div className="result-card__head">
+                          <span className="result-card__num">
+                            {i + 1}P{playerName ? ` — ${playerName}` : ""}
+                          </span>
+                          <span className="badge badge--rolling">抽選中</span>
+                        </div>
+                        <div className="result-card__pokeball" />
+                        <p className="result-card__peek">{randomRole()}</p>
+                      </div>
                     </div>
-                    <h2 className="result-card__name">
-                      {isRolling ? randomRole() : role}
-                    </h2>
-                    {showReroll && (
-                      <button
-                        type="button"
-                        className="result-card__redraw"
-                        onClick={() => handleReroll(i)}
-                        disabled={rerollDisabled}
-                      >
-                        ↻ 振り直し
-                      </button>
-                    )}
                   </article>
                 );
               })}
         </section>
       )}
+
+      <History history={history} onClear={handleClearHistory} />
     </>
   );
 }

@@ -108,3 +108,63 @@ export function loadExcludedIds(): string[] {
 export function saveExcludedIds(ids: string[]): void {
   localStorage.setItem(EXCLUDED_KEY, JSON.stringify(ids));
 }
+
+// 抽選履歴の保存キーと保存件数の上限。
+const HISTORY_KEY = "unite-roulette:history";
+const HISTORY_LIMIT = 5;
+
+/** 抽選履歴1件分。Pokemon オブジェクト全体ではなく表示に必要な最小限だけ持つ。 */
+export type HistoryEntry = {
+  at: number; // Date.now()
+  mode: "full" | "pokemonOnly" | "roleOnly";
+  items: { name: string; role: Role; move1?: string; move2?: string }[];
+};
+
+function sanitizeHistory(value: unknown): HistoryEntry[] | null {
+  if (!Array.isArray(value)) return null;
+  const result: HistoryEntry[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) return null;
+    const e = item as Record<string, unknown>;
+    if (typeof e.at !== "number") return null;
+    if (e.mode !== "full" && e.mode !== "pokemonOnly" && e.mode !== "roleOnly")
+      return null;
+    if (!Array.isArray(e.items)) return null;
+
+    const items: HistoryEntry["items"] = [];
+    for (const raw of e.items) {
+      if (typeof raw !== "object" || raw === null) return null;
+      const it = raw as Record<string, unknown>;
+      if (typeof it.name !== "string" || !ROLES.includes(it.role as Role))
+        return null;
+      const entry: HistoryEntry["items"][number] = {
+        name: it.name,
+        role: it.role as Role,
+      };
+      if (typeof it.move1 === "string") entry.move1 = it.move1;
+      if (typeof it.move2 === "string") entry.move2 = it.move2;
+      items.push(entry);
+    }
+    result.push({ at: e.at, mode: e.mode, items });
+  }
+  return result;
+}
+
+/** 抽選履歴を読み込む（新しい順、最大 HISTORY_LIMIT 件）。壊れていたら空配列。 */
+export function loadHistory(): HistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    return sanitizeHistory(parsed) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** 抽選履歴を保存する（新しい順、先頭から HISTORY_LIMIT 件だけ残す）。 */
+export function saveHistory(entries: HistoryEntry[]): void {
+  localStorage.setItem(
+    HISTORY_KEY,
+    JSON.stringify(entries.slice(0, HISTORY_LIMIT)),
+  );
+}

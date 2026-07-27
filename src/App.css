@@ -1,8 +1,20 @@
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
 .app {
   max-width: 740px;
   margin: 0 auto;
   padding: 40px 16px 72px;
   text-align: center;
+}
+
+/* ===== 紙吹雪キャンバス ===== */
+.confetti-canvas {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 50;
 }
 
 /* ===== ヘッダー ===== */
@@ -94,6 +106,7 @@
 
 .count-buttons__btn {
   flex: 1;
+  min-height: 44px;
   padding: 11px 0;
   border-radius: 12px;
   border: 1px solid var(--glass-border);
@@ -103,11 +116,16 @@
   font-weight: 700;
   cursor: pointer;
   transition: all 0.15s;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .count-buttons__btn:hover {
   border-color: var(--accent);
   transform: translateY(-1px);
+}
+
+.count-buttons__btn:active {
+  transform: scale(0.97);
 }
 
 .count-buttons__btn--active {
@@ -160,7 +178,8 @@
   border: 1px solid var(--glass-border);
   background: rgba(10, 14, 28, 0.55);
   color: var(--text-h);
-  font-size: 0.92rem;
+  /* 16px 未満だと iOS Safari がフォーカス時に自動ズームしてしまうため 1rem を維持 */
+  font-size: 1rem;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
@@ -270,6 +289,74 @@
   backdrop-filter: blur(12px);
   animation: pop 0.25s ease;
   transition: border-color 0.2s, box-shadow 0.2s;
+  perspective: 900px;
+}
+
+/* ===== カードの3Dフリップ ===== */
+.result-card__flip {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.45s cubic-bezier(0.4, 0.1, 0.2, 1);
+}
+
+.result-card--rolling .result-card__flip {
+  transform: rotateY(180deg);
+}
+
+.result-card__face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.result-card__face--front {
+  position: relative;
+}
+
+.result-card__face--back {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.result-card__face--back .result-card__head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+}
+
+/* モンスターボール柄（抽選中のプレースホルダー） */
+.result-card__pokeball {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  margin: 18px auto 10px;
+  border: 2px solid rgba(10, 14, 28, 0.7);
+  box-shadow: 0 0 16px rgba(255, 93, 93, 0.3);
+  background:
+    radial-gradient(circle at center, #fff 0 19%, transparent 20%),
+    radial-gradient(circle at center, transparent 0 15%, rgba(10, 14, 28, 0.7) 15% 20%, transparent 20%),
+    linear-gradient(to bottom, #ff5d5d 0 46%, rgba(10, 14, 28, 0.7) 46% 54%, #f4f7ff 54% 100%);
+  animation: pokeball-spin 1.6s linear infinite;
+}
+
+@keyframes pokeball-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.result-card__peek {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  letter-spacing: 0.02em;
 }
 
 @keyframes pop {
@@ -296,11 +383,6 @@
   50% {
     box-shadow: 0 0 22px 2px rgba(108, 140, 255, 0.28);
   }
-}
-
-.result-card--rolling .result-card__name {
-  color: var(--text-dim);
-  filter: blur(0.4px);
 }
 
 /* 確定した瞬間の「パチン」 */
@@ -390,7 +472,8 @@
 
 .result-card__redraw {
   margin-top: 12px;
-  padding: 8px 14px;
+  min-height: 44px;
+  padding: 8px 16px;
   border: 1px solid var(--glass-border);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.04);
@@ -399,6 +482,11 @@
   font-weight: 700;
   cursor: pointer;
   transition: all 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.result-card__redraw:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .result-card__redraw:hover:not(:disabled) {
@@ -446,7 +534,8 @@
   border: 1px solid var(--glass-border);
   background: rgba(10, 14, 28, 0.55);
   color: var(--text-h);
-  font-size: 0.88rem;
+  /* 16px 未満だと iOS Safari がフォーカス時に自動ズームしてしまうため 1rem を維持 */
+  font-size: 1rem;
 }
 
 .exclude__clear {
@@ -483,9 +572,139 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
   font-size: 0.85rem;
   color: var(--text);
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.exclude__item:has(input:checked) {
+  background: rgba(255, 100, 100, 0.1);
+  border-color: rgba(255, 100, 100, 0.35);
+}
+
+.exclude__item input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+}
+
+/* ===== 抽選履歴 ===== */
+.history {
+  margin-top: 24px;
+  text-align: left;
+}
+
+.history__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.history__clear {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--glass-border);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.history__clear:hover {
+  border-color: #ff6b6b;
+  color: #ff8181;
+}
+
+.history__list {
+  display: grid;
+  gap: 8px;
+}
+
+.history__entry {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  padding: 4px 12px;
+}
+
+.history__summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  cursor: pointer;
+  list-style: revert;
+}
+
+.history__time {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-dim);
+  flex: 0 0 auto;
+}
+
+.history__mode {
+  font-size: 0.74rem;
+  color: var(--text-dim);
+  flex: 0 0 auto;
+}
+
+.history__chips {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.history__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+.history__dot.role-アタック {
+  background: var(--role-atk);
+}
+.history__dot.role-ディフェンス {
+  background: var(--role-def);
+}
+.history__dot.role-バランス {
+  background: var(--role-bal);
+}
+.history__dot.role-スピード {
+  background: var(--role-spd);
+}
+.history__dot.role-サポート {
+  background: var(--role-sup);
+}
+
+.history__detail {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.history__detail li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+
+.history__moves {
+  color: var(--text-dim);
+  font-size: 0.76rem;
 }
 
 /* ===== ロールバッジ ===== */
@@ -689,8 +908,31 @@
 
 /* ===== スマホ対応 ===== */
 @media (max-width: 520px) {
+  .app {
+    padding: 24px 12px 56px;
+  }
+
   .app__header h1 {
     font-size: 1.5rem;
+  }
+
+  .panel {
+    padding: 16px 14px;
+  }
+
+  .mode-buttons {
+    flex-wrap: wrap;
+  }
+
+  .mode-buttons .count-buttons__btn {
+    flex: 1 1 calc(50% - 4px);
+    font-size: 0.85rem;
+    padding: 12px 0;
+  }
+
+  .count-buttons__btn,
+  .tabs__btn {
+    padding: 12px 0;
   }
 
   .slots__item {
@@ -702,7 +944,48 @@
     order: 3;
   }
 
+  .result-card {
+    padding: 12px 14px;
+  }
+
+  .result-card__name {
+    font-size: 1.25rem;
+    margin: 4px 0 10px;
+  }
+
   .result-card__moves {
     flex-direction: column;
+  }
+
+  .result-card__moves > div {
+    padding: 7px 11px;
+  }
+
+  .exclude__list {
+    gap: 4px 8px;
+  }
+}
+
+/* ===== 動きを減らす設定への配慮 ===== */
+@media (prefers-reduced-motion: reduce) {
+  .result-card__flip {
+    transition: none;
+  }
+
+  .result-card__pokeball {
+    animation: none;
+  }
+
+  .result-card--rolling,
+  .result-card--locked {
+    animation: none;
+  }
+
+  .draw-btn::after {
+    animation: none;
+  }
+
+  * {
+    scroll-behavior: auto;
   }
 }
