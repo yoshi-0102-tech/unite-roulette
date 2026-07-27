@@ -62,8 +62,8 @@ type RouletteResults =
 
 // 演出のタイミング（ミリ秒）。
 const ROLL_INTERVAL = 70; // 名前が切り替わる速さ
-const FIRST_LOCK = 700; // 1人目が確定するまで
-const LOCK_STEP = 260; // 次の1人が確定するまでの間隔
+const FIRST_LOCK = 900; // 1人目が確定するまで
+const LOCK_STEP = 650; // 次の1人が確定するまでの間隔（1人ずつじっくり見せる）
 const REROLL_LOCK = 900; // 振り直し1件が確定するまで
 
 /** 抽選画面。抽選対象のポケモン一覧を props で受け取る。 */
