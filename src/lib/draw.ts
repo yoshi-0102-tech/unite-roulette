@@ -1,4 +1,4 @@
-import type { DrawResult, Pokemon, SlotConstraint } from "../data/types";
+import { ROLES, type DrawResult, type Pokemon, type Role, type SlotConstraint } from "../data/types";
 
 /** 配列からランダムに1つ選ぶ小さな道具。 */
 function pickRandom<T>(items: T[]): T {
@@ -79,4 +79,66 @@ export function drawTeam(pool: Pokemon[], slots: SlotConstraint[]): DrawOutcome 
   }
 
   return { ok: true, results };
+}
+
+/**
+ * 型（ロール）だけを抽選する。
+ * - "any" 枠はロールをランダムに1つ選ぶ
+ * - ロール指定枠はそのまま返す（固定）
+ * - チーム内の重複は許容する（実戦編成では同ロール2枚以上も普通のため）
+ */
+export function drawRoles(slots: SlotConstraint[]): Role[] {
+  return slots.map((s) => (s === "any" ? pickRandom(ROLES) : s));
+}
+
+/** 1枠だけ振り直した結果を返すための型。 */
+export type SlotOutcome =
+  | { ok: true; result: DrawResult }
+  | { ok: false; error: string };
+
+/**
+ * 指定した1枠だけを振り直す。
+ * - 他の枠のポケモン、および振り直す本人の現在のポケモンを候補から除外する
+ *   （「必ず別のポケモンに変わる」ことを保証するため）
+ *
+ * @param pool    抽選対象になる全ポケモン
+ * @param slots   各プレイヤー枠のしばり
+ * @param current 現在の抽選結果（振り直し対象を含む全員分）
+ * @param index   振り直す枠のインデックス
+ */
+export function redrawSlot(
+  pool: Pokemon[],
+  slots: SlotConstraint[],
+  current: DrawResult[],
+  index: number,
+): SlotOutcome {
+  const constraint = slots[index];
+  const excludedIds = new Set(current.map((r) => r.pokemon.id));
+
+  const candidates = pool.filter((p) => {
+    if (excludedIds.has(p.id)) return false;
+    if (constraint === "any") return true;
+    return p.role === constraint;
+  });
+
+  if (candidates.length === 0) {
+    const label = constraint === "any" ? "おまかせ" : constraint;
+    return {
+      ok: false,
+      error: `振り直せる候補（${label}）がいません。除外を減らすか、ロール指定をゆるめてください。`,
+    };
+  }
+
+  const pokemon = pickRandom(candidates);
+  const moves = pickMoves(pokemon);
+  return {
+    ok: true,
+    result: { pokemon, chosenMove1: moves.move1, chosenMove2: moves.move2 },
+  };
+}
+
+/** 型（ロール）のみモードで1枠だけ振り直す。現在と別のロールを返す。 */
+export function redrawRole(current: Role): Role {
+  const candidates = ROLES.filter((r) => r !== current);
+  return pickRandom(candidates);
 }

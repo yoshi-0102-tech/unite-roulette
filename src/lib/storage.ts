@@ -88,3 +88,23 @@ export function parseImported(text: string): Pokemon[] {
   }
   return parsed;
 }
+
+// 「今回使わないキャラ（未所持など）」の除外リストを保存するキー。
+const EXCLUDED_KEY = "unite-roulette:excluded";
+
+/** 除外中のポケモンIDを読み込む。壊れていたら空配列。 */
+export function loadExcludedIds(): string[] {
+  try {
+    const raw = localStorage.getItem(EXCLUDED_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (Array.isArray(parsed)) return parsed.map(String);
+  } catch {
+    // 壊れていたら空配列にフォールバック
+  }
+  return [];
+}
+
+/** 除外中のポケモンIDを保存する。 */
+export function saveExcludedIds(ids: string[]): void {
+  localStorage.setItem(EXCLUDED_KEY, JSON.stringify(ids));
+}

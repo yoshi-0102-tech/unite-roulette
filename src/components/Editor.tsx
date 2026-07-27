@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { SEED_POKEMON } from "../data/pokemon";
 import { ROLES, type Pokemon, type Role } from "../data/types";
 import { exportPokemon, parseImported } from "../lib/storage";
+import { LatestList } from "./LatestList";
 
 // 新規追加フォームの入力内容を表す型。
 type FormState = {
@@ -104,6 +105,8 @@ export function Editor({ pokemon, onChange }: Props) {
 
   return (
     <section className="editor">
+      <LatestList pokemon={pokemon} />
+
       {/* ツールバー：入出力・初期化 */}
       <div className="editor__toolbar">
         <button onClick={() => exportPokemon(pokemon)}>💾 書き出し(JSON)</button>

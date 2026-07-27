@@ -85,8 +85,9 @@
   margin-bottom: 10px;
 }
 
-/* 人数ボタン */
-.count-buttons {
+/* 人数ボタン・モードボタン共通 */
+.count-buttons,
+.mode-buttons {
   display: flex;
   gap: 8px;
 }
@@ -387,6 +388,106 @@
   color: var(--text-h);
 }
 
+.result-card__redraw {
+  margin-top: 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.result-card__redraw:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text-h);
+}
+
+.result-card__redraw:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ===== 除外ピッカー ===== */
+.exclude {
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  padding: 4px 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.exclude__summary {
+  padding: 10px 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  color: var(--text);
+  list-style: revert;
+}
+
+.exclude__body {
+  padding: 4px 0 14px;
+  display: grid;
+  gap: 12px;
+}
+
+.exclude__toolbar {
+  display: flex;
+  gap: 8px;
+}
+
+.exclude__search {
+  flex: 1;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border);
+  background: rgba(10, 14, 28, 0.55);
+  color: var(--text-h);
+  font-size: 0.88rem;
+}
+
+.exclude__clear {
+  flex: 0 0 auto;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border);
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.exclude__clear:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.exclude__group-title {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-dim);
+  margin: 0 0 6px;
+}
+
+.exclude__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.exclude__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--text);
+  cursor: pointer;
+}
+
 /* ===== ロールバッジ ===== */
 .badge {
   font-size: 0.72rem;
@@ -415,6 +516,39 @@
 }
 .badge--rolling {
   background: rgba(255, 255, 255, 0.14);
+  color: var(--text-dim);
+}
+
+/* ===== 最新実装キャラ ===== */
+.latest {
+  margin-bottom: 20px;
+}
+
+.latest__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.latest__chip {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(31, 214, 163, 0.12);
+  border: 1px solid rgba(31, 214, 163, 0.35);
+  color: var(--text-h);
+}
+
+.latest__chip--missing {
+  background: rgba(255, 100, 100, 0.1);
+  border-color: rgba(255, 100, 100, 0.4);
+  color: #ff8181;
+}
+
+.latest__hint {
+  margin: 10px 0 0;
+  font-size: 0.8rem;
   color: var(--text-dim);
 }
 

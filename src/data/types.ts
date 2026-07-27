@@ -51,3 +51,11 @@ export type DrawResult = {
  * - Role を指定するとそのロールの中から抽選
  */
 export type SlotConstraint = Role | "any";
+
+/**
+ * 抽選モード。
+ * - "full": ポケモン＋わざ（従来どおり）
+ * - "pokemonOnly": ポケモンのみ（わざは抽選するが表示しない）
+ * - "roleOnly": 型（ロール）のみ
+ */
+export type DrawMode = "full" | "pokemonOnly" | "roleOnly";
