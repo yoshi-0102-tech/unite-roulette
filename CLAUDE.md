@@ -60,3 +60,8 @@ npx tsc -b         # 型チェックのみ
 - Conventional Commits（日本語要約）: `feat: 抽選演出を追加` など。
 - push 先は必ず `git@github-personal:...`（素の `github.com` は仕事鍵）。
 - コミットしない: `node_modules/`、`dist/`（`.gitignore` 済み）。
+
+## 進捗管理
+
+- 作業を終える前に、このディレクトリの `STATUS.md`（段階・一言・実装済み・次の一手・更新日）を最新化すること
+- ワークスペースルートの `docs/status.md` は STATUS.md から自動生成されるダッシュボードなので直接編集しない
