@@ -116,12 +116,14 @@ export function drawTeam(pool: Pokemon[], slots: SlotConstraint[]): DrawOutcome 
   return { ok: true, results };
 }
 
-/** BAN投票候補を、チーム結果などの禁止IDと重複しないように抽選する。 */
+export type BanSuggestion = Pokemon | null;
+
+/** BAN投票候補を抽選する。各枠では「BANしない」も候補に含める。 */
 export function drawBanCandidates(
   pool: Pokemon[],
   count: number,
   forbiddenIds: Iterable<string> = [],
-): Pokemon[] | null {
+): BanSuggestion[] {
   const forbidden = new Set(forbiddenIds);
   const seen = new Set<string>();
   const candidates = pool.filter((p) => {
@@ -129,8 +131,18 @@ export function drawBanCandidates(
     seen.add(p.id);
     return true;
   });
-  if (candidates.length < count) return null;
-  return shuffle(candidates).slice(0, count);
+  const usedIds = new Set<string>();
+  const suggestions: BanSuggestion[] = [];
+  for (let i = 0; i < count; i++) {
+    const choices: BanSuggestion[] = [
+      null,
+      ...candidates.filter((p) => !usedIds.has(p.id)),
+    ];
+    const suggestion = pickRandom(choices);
+    suggestions.push(suggestion);
+    if (suggestion) usedIds.add(suggestion.id);
+  }
+  return suggestions;
 }
 
 export type BannedSlotsOutcome =

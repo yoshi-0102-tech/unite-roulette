@@ -1,14 +1,13 @@
 import type { Pokemon } from "../data/types";
+import type { BanSuggestion } from "../lib/draw";
 
 type Props = {
   pokemon: Pokemon[];
-  suggestions: Pokemon[];
-  allyBanIds: string[];
+  suggestions: BanSuggestion[];
   opponentBanIds: string[];
   appliedBanIds: string[];
   disabled: boolean;
   message: string | null;
-  onAllyChange: (ids: string[]) => void;
   onOpponentChange: (ids: string[]) => void;
   onApply: () => void;
 };
@@ -77,20 +76,18 @@ function BanInput({
   );
 }
 
-/** BAN投票候補と、試合開始後に判明した確定BANを扱う。 */
+/** 味方のBAN投票候補と、試合開始後に判明した相手BANを扱う。 */
 export function BanPanel({
   pokemon,
   suggestions,
-  allyBanIds,
   opponentBanIds,
   appliedBanIds,
   disabled,
   message,
-  onAllyChange,
   onOpponentChange,
   onApply,
 }: Props) {
-  const selectedIds = new Set([...allyBanIds, ...opponentBanIds]);
+  const selectedIds = new Set(opponentBanIds);
   const byId = new Map(pokemon.map((p) => [p.id, p]));
 
   return (
@@ -98,29 +95,27 @@ export function BanPanel({
       <div className="ban-panel__vote">
         <span className="field__label">BAN投票候補</span>
         <div className="ban-panel__suggestions">
-          {suggestions.map((p) => (
-            <span key={p.id} className="ban-panel__suggestion">
-              {p.name}
+          {suggestions.map((p, index) => (
+            <span
+              key={index}
+              className={
+                "ban-panel__suggestion" +
+                (p ? "" : " ban-panel__suggestion--none")
+              }
+            >
+              <small>BAN {index + 1}</small>
+              {p?.name ?? "BANしない"}
             </span>
           ))}
         </div>
         <p className="ban-panel__hint">
-          投票候補は仮チームと重複しません。実際に確定したBANを下で入力してください。
+          この結果を味方のBAN投票に使います。仮チームとは重複しません。
         </p>
       </div>
 
       <div className="ban-panel__inputs">
         <BanInput
-          label="味方の確定BAN"
-          pokemon={pokemon}
-          ids={allyBanIds}
-          selectedIds={selectedIds}
-          byId={byId}
-          disabled={disabled}
-          onChange={onAllyChange}
-        />
-        <BanInput
-          label="相手の確定BAN"
+          label="相手に確定されたBAN"
           pokemon={pokemon}
           ids={opponentBanIds}
           selectedIds={selectedIds}
@@ -136,11 +131,11 @@ export function BanPanel({
         disabled={disabled}
         onClick={onApply}
       >
-        確定BANを反映
+        相手BANを反映
       </button>
       {appliedBanIds.length > 0 && (
         <p className="ban-panel__applied">
-          反映中: {appliedBanIds.map((id) => byId.get(id)?.name ?? id).join(" / ")}
+          相手BAN反映中: {appliedBanIds.map((id) => byId.get(id)?.name ?? id).join(" / ")}
         </p>
       )}
       {message && <p className="ban-panel__message">{message}</p>}

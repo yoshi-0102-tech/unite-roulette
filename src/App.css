@@ -646,6 +646,8 @@ button {
 }
 
 .ban-panel__suggestion {
+  display: inline-grid;
+  gap: 2px;
   padding: 8px 16px;
   border: 1px solid rgba(255, 107, 107, 0.45);
   border-radius: 999px;
@@ -653,6 +655,19 @@ button {
   color: #ffd6d6;
   font-weight: 800;
   box-shadow: 0 0 18px rgba(255, 107, 107, 0.12);
+}
+
+.ban-panel__suggestion small {
+  color: var(--text-dim);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+}
+
+.ban-panel__suggestion--none {
+  border-color: var(--glass-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  box-shadow: none;
 }
 
 .ban-panel__hint,
@@ -666,7 +681,7 @@ button {
 
 .ban-panel__inputs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   margin-top: 14px;
 }

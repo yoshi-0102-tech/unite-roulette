@@ -14,6 +14,7 @@ import {
   redrawBannedSlots,
   redrawRole,
   redrawSlot,
+  type BanSuggestion,
 } from "../lib/draw";
 import {
   loadExcludedIds,
@@ -84,8 +85,7 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
   const [mode, setMode] = useState<DrawMode>("full");
   const [banEnabled, setBanEnabled] = useState(false);
   const [banCount, setBanCount] = useState(2);
-  const [banSuggestions, setBanSuggestions] = useState<Pokemon[]>([]);
-  const [allyBanIds, setAllyBanIds] = useState<string[]>([]);
+  const [banSuggestions, setBanSuggestions] = useState<BanSuggestion[]>([]);
   const [opponentBanIds, setOpponentBanIds] = useState<string[]>([]);
   const [appliedBanIds, setAppliedBanIds] = useState<string[]>([]);
   const [banRerollingIndices, setBanRerollingIndices] = useState<number[]>([]);
@@ -146,7 +146,6 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
     setRerollingIndex(null);
     setBanRerollingIndices([]);
     setBanSuggestions([]);
-    setAllyBanIds([]);
     setOpponentBanIds([]);
     setAppliedBanIds([]);
     setBanMessage(null);
@@ -158,7 +157,9 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
   // 除外中のキャラを取り除いた抽選対象プール。
   const excludedSet = new Set(excludedIds);
   const activePool = pokemon.filter((p) => !excludedSet.has(p.id));
-  const banSuggestionSet = new Set(banSuggestions.map((p) => p.id));
+  const banSuggestionSet = new Set(
+    banSuggestions.flatMap((p) => (p ? [p.id] : [])),
+  );
   const appliedBanSet = new Set(appliedBanIds);
   const teamPool = activePool.filter(
     (p) => !banSuggestionSet.has(p.id) && !appliedBanSet.has(p.id),
@@ -166,7 +167,7 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
 
   // 候補不足エラーに、除外中キャラがある場合はヒントを追記する。
   function withExcludedHint(message: string): string {
-    return excludedIds.length > 0 || banSuggestions.length > 0
+    return excludedIds.length > 0 || banSuggestionSet.size > 0
       ? `${message}（除外やBAN投票候補を減らすのも有効です）`
       : message;
   }
@@ -215,11 +216,6 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
     setExcludedIds(ids);
   }
 
-  function changeAllyBanIds(ids: string[]) {
-    setAllyBanIds(ids);
-    setBanMessage(null);
-  }
-
   function changeOpponentBanIds(ids: string[]) {
     setOpponentBanIds(ids);
     setBanMessage(null);
@@ -251,10 +247,6 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
       const suggestions = banEnabled
         ? drawBanCandidates(pokemon, banCount)
         : [];
-      if (suggestions === null) {
-        setError("BAN投票候補にできるポケモンが足りません。");
-        return;
-      }
       setError(null);
       setBanSuggestions(suggestions);
       setResults({ kind: "role", items: roles });
@@ -276,11 +268,6 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
           outcome.results.map((result) => result.pokemon.id),
         )
       : [];
-    if (suggestions === null) {
-      setResults(null);
-      setError("チームと重複しないBAN投票候補を確保できません。");
-      return;
-    }
     setError(null);
     setBanSuggestions(suggestions);
     setResults({
@@ -423,14 +410,14 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
 
   function handleApplyBans() {
     if (!results || busy) return;
-    const confirmedIds = [...new Set([...allyBanIds, ...opponentBanIds])];
+    const confirmedIds = [...new Set(opponentBanIds)];
 
     if (results.kind === "role") {
       setAppliedBanIds(confirmedIds);
       setBanMessage(
         confirmedIds.length > 0
-          ? "確定BANを記録しました。型のみモードの結果は変更しません。"
-          : "確定BANを解除しました。",
+          ? "相手BANを記録しました。型のみモードの結果は変更しません。"
+          : "相手BANを解除しました。",
       );
       return;
     }
@@ -454,8 +441,8 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
     if (outcome.changedIndices.length === 0) {
       setBanMessage(
         confirmedIds.length > 0
-          ? "確定BANを反映しました。仮チームへの影響はありません。"
-          : "確定BANを解除しました。",
+          ? "相手BANを反映しました。仮チームへの影響はありません。"
+          : "相手BANを解除しました。",
       );
       return;
     }
@@ -466,7 +453,7 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
     };
     setResults(nextResults);
     setBanMessage(
-      `BANされた${outcome.changedIndices.length}枠を振り直しました。`,
+      `相手にBANされた${outcome.changedIndices.length}枠を振り直しました。`,
     );
     setBanRerollingIndices(outcome.changedIndices);
     intervalRef.current = window.setInterval(() => {
@@ -647,12 +634,10 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
         <BanPanel
           pokemon={pokemon}
           suggestions={banSuggestions}
-          allyBanIds={allyBanIds}
           opponentBanIds={opponentBanIds}
           appliedBanIds={appliedBanIds}
           disabled={busy}
           message={banMessage}
-          onAllyChange={changeAllyBanIds}
           onOpponentChange={changeOpponentBanIds}
           onApply={handleApplyBans}
         />
