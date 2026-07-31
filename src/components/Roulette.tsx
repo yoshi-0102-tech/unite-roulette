@@ -7,7 +7,14 @@ import {
   type Role,
   type SlotConstraint,
 } from "../data/types";
-import { drawRoles, drawTeam, redrawRole, redrawSlot } from "../lib/draw";
+import {
+  drawBanCandidates,
+  drawRoles,
+  drawTeam,
+  redrawBannedSlots,
+  redrawRole,
+  redrawSlot,
+} from "../lib/draw";
 import {
   loadExcludedIds,
   loadHistory,
@@ -16,6 +23,7 @@ import {
   type HistoryEntry,
 } from "../lib/storage";
 import { Confetti, type ConfettiHandle } from "./Confetti";
+import { BanPanel } from "./BanPanel";
 import { ExcludePicker } from "./ExcludePicker";
 import { History } from "./History";
 
@@ -74,6 +82,14 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
   // プレイヤー名（常に5人分持ち、表示は人数分だけ）。
   const [names, setNames] = useState<string[]>(loadNames);
   const [mode, setMode] = useState<DrawMode>("full");
+  const [banEnabled, setBanEnabled] = useState(false);
+  const [banCount, setBanCount] = useState(2);
+  const [banSuggestions, setBanSuggestions] = useState<Pokemon[]>([]);
+  const [allyBanIds, setAllyBanIds] = useState<string[]>([]);
+  const [opponentBanIds, setOpponentBanIds] = useState<string[]>([]);
+  const [appliedBanIds, setAppliedBanIds] = useState<string[]>([]);
+  const [banRerollingIndices, setBanRerollingIndices] = useState<number[]>([]);
+  const [banMessage, setBanMessage] = useState<string | null>(null);
   // 今回使わないキャラ（未所持など）のID一覧。
   const [excludedIds, setExcludedIds] = useState<string[]>(loadExcludedIds);
   const [results, setResults] = useState<RouletteResults | null>(null);
@@ -121,18 +137,43 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
   // 画面から消えるときにタイマーを掃除する（後始末）。
   useEffect(() => clearTimers, []);
 
+  function resetMatch() {
+    clearTimers();
+    confettiRef.current?.clear();
+    setResults(null);
+    setError(null);
+    setLockedCount(0);
+    setRerollingIndex(null);
+    setBanRerollingIndices([]);
+    setBanSuggestions([]);
+    setAllyBanIds([]);
+    setOpponentBanIds([]);
+    setAppliedBanIds([]);
+    setBanMessage(null);
+    prevLockedRef.current = 0;
+    prevRerollingRef.current = null;
+    recordedRef.current = false;
+  }
+
   // 除外中のキャラを取り除いた抽選対象プール。
   const excludedSet = new Set(excludedIds);
   const activePool = pokemon.filter((p) => !excludedSet.has(p.id));
+  const banSuggestionSet = new Set(banSuggestions.map((p) => p.id));
+  const appliedBanSet = new Set(appliedBanIds);
+  const teamPool = activePool.filter(
+    (p) => !banSuggestionSet.has(p.id) && !appliedBanSet.has(p.id),
+  );
 
   // 候補不足エラーに、除外中キャラがある場合はヒントを追記する。
   function withExcludedHint(message: string): string {
-    return excludedIds.length > 0
-      ? `${message}（除外中のキャラを減らすのも有効です）`
+    return excludedIds.length > 0 || banSuggestions.length > 0
+      ? `${message}（除外やBAN投票候補を減らすのも有効です）`
       : message;
   }
 
   function changeCount(count: number) {
+    if (slots.length === count) return;
+    resetMatch();
     setSlots((prev) => {
       const next = [...prev];
       while (next.length < count) next.push("any");
@@ -142,6 +183,8 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
   }
 
   function changeSlot(index: number, value: SlotConstraint) {
+    if (slots[index] === value) return;
+    resetMatch();
     setSlots((prev) => prev.map((s, i) => (i === index ? value : s)));
   }
 
@@ -150,11 +193,36 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
   }
 
   function changeMode(next: DrawMode) {
+    if (mode === next) return;
+    resetMatch();
     setMode(next);
-    setResults(null);
-    setError(null);
-    clearTimers();
-    setRerollingIndex(null);
+  }
+
+  function changeBanEnabled(enabled: boolean) {
+    if (banEnabled === enabled) return;
+    resetMatch();
+    setBanEnabled(enabled);
+  }
+
+  function changeBanCount(count: number) {
+    if (banCount === count) return;
+    resetMatch();
+    setBanCount(count);
+  }
+
+  function changeExcludedIds(ids: string[]) {
+    resetMatch();
+    setExcludedIds(ids);
+  }
+
+  function changeAllyBanIds(ids: string[]) {
+    setAllyBanIds(ids);
+    setBanMessage(null);
+  }
+
+  function changeOpponentBanIds(ids: string[]) {
+    setOpponentBanIds(ids);
+    setBanMessage(null);
   }
 
   function startRollAnimation(count: number) {
@@ -176,15 +244,19 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
   }
 
   function handleDraw() {
-    clearTimers();
-    setRerollingIndex(null);
-    confettiRef.current?.clear();
-    prevLockedRef.current = 0;
-    recordedRef.current = false;
+    resetMatch();
 
     if (mode === "roleOnly") {
       const roles = drawRoles(slots);
+      const suggestions = banEnabled
+        ? drawBanCandidates(pokemon, banCount)
+        : [];
+      if (suggestions === null) {
+        setError("BAN投票候補にできるポケモンが足りません。");
+        return;
+      }
       setError(null);
+      setBanSuggestions(suggestions);
       setResults({ kind: "role", items: roles });
       startRollAnimation(roles.length);
       scrollToResults();
@@ -197,7 +269,20 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
       setError(withExcludedHint(outcome.error));
       return;
     }
+    const suggestions = banEnabled
+      ? drawBanCandidates(
+          pokemon,
+          banCount,
+          outcome.results.map((result) => result.pokemon.id),
+        )
+      : [];
+    if (suggestions === null) {
+      setResults(null);
+      setError("チームと重複しないBAN投票候補を確保できません。");
+      return;
+    }
     setError(null);
+    setBanSuggestions(suggestions);
     setResults({
       kind: "pokemon",
       withMoves: mode === "full",
@@ -218,6 +303,8 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
 
   // 演出中（まだ全員は確定していない）かどうか。
   const rolling = results !== null && lockedCount < results.items.length;
+  const busy =
+    rolling || rerollingIndex !== null || banRerollingIndices.length > 0;
 
   // 確定カードの中心座標から紙吹雪を発射する。
   function burstAt(index: number, big: boolean) {
@@ -242,6 +329,17 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
         ? { move1: item.chosenMove1, move2: item.chosenMove2 }
         : {}),
     }));
+  }
+
+  function updateLatestHistory(nextResults: RouletteResults) {
+    if (!recordedRef.current) return;
+    const updatedItems = historyItemsFrom(nextResults);
+    setHistory((h) => {
+      if (h.length === 0) return h;
+      const next = [{ ...h[0], items: updatedItems }, ...h.slice(1)];
+      saveHistory(next);
+      return next;
+    });
   }
 
   // 全員確定のたびに、増えた分だけ紙吹雪を出し、最後まで確定したら履歴に記録する。
@@ -285,7 +383,7 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
   }, [rerollingIndex]);
 
   function handleReroll(index: number) {
-    if (!results || rolling || rerollingIndex !== null) return;
+    if (!results || busy) return;
 
     let nextResults: RouletteResults;
     if (results.kind === "role") {
@@ -295,7 +393,7 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
       setError(null);
       setResults(nextResults);
     } else {
-      const outcome = redrawSlot(activePool, slots, results.items, index);
+      const outcome = redrawSlot(teamPool, slots, results.items, index);
       if (!outcome.ok) {
         setError(withExcludedHint(outcome.error));
         return;
@@ -308,17 +406,6 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
       setResults(nextResults);
     }
 
-    // 直前に確定済みの履歴があれば、その最新エントリを差し替える。
-    if (recordedRef.current) {
-      const updatedItems = historyItemsFrom(nextResults);
-      setHistory((h) => {
-        if (h.length === 0) return h;
-        const next = [{ ...h[0], items: updatedItems }, ...h.slice(1)];
-        saveHistory(next);
-        return next;
-      });
-    }
-
     setRerollingIndex(index);
     intervalRef.current = window.setInterval(() => {
       setRollTick((t) => t + 1);
@@ -329,6 +416,72 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
         clearInterval(intervalRef.current);
         intervalRef.current = null;
       }
+      updateLatestHistory(nextResults);
+    }, REROLL_LOCK);
+    timeoutsRef.current.push(id);
+  }
+
+  function handleApplyBans() {
+    if (!results || busy) return;
+    const confirmedIds = [...new Set([...allyBanIds, ...opponentBanIds])];
+
+    if (results.kind === "role") {
+      setAppliedBanIds(confirmedIds);
+      setBanMessage(
+        confirmedIds.length > 0
+          ? "確定BANを記録しました。型のみモードの結果は変更しません。"
+          : "確定BANを解除しました。",
+      );
+      return;
+    }
+
+    const candidatePool = activePool.filter(
+      (p) => !banSuggestionSet.has(p.id),
+    );
+    const outcome = redrawBannedSlots(
+      candidatePool,
+      slots,
+      results.items,
+      confirmedIds,
+    );
+    if (!outcome.ok) {
+      setError(withExcludedHint(outcome.error));
+      return;
+    }
+
+    setAppliedBanIds(confirmedIds);
+    setError(null);
+    if (outcome.changedIndices.length === 0) {
+      setBanMessage(
+        confirmedIds.length > 0
+          ? "確定BANを反映しました。仮チームへの影響はありません。"
+          : "確定BANを解除しました。",
+      );
+      return;
+    }
+
+    const nextResults: RouletteResults = {
+      ...results,
+      items: outcome.results,
+    };
+    setResults(nextResults);
+    setBanMessage(
+      `BANされた${outcome.changedIndices.length}枠を振り直しました。`,
+    );
+    setBanRerollingIndices(outcome.changedIndices);
+    intervalRef.current = window.setInterval(() => {
+      setRollTick((tick) => tick + 1);
+    }, ROLL_INTERVAL);
+    const id = window.setTimeout(() => {
+      setBanRerollingIndices([]);
+      if (intervalRef.current !== null) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+      updateLatestHistory(nextResults);
+      requestAnimationFrame(() => {
+        outcome.changedIndices.forEach((index) => burstAt(index, false));
+      });
     }, REROLL_LOCK);
     timeoutsRef.current.push(id);
   }
@@ -340,8 +493,8 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
 
   // パラパラ表示用に、ランダムなポケモン名を1つ返す。
   function randomName(): string {
-    if (activePool.length === 0) return "？";
-    return activePool[Math.floor(Math.random() * activePool.length)].name;
+    if (teamPool.length === 0) return "？";
+    return teamPool[Math.floor(Math.random() * teamPool.length)].name;
   }
 
   // パラパラ表示用に、ランダムなロール名を1つ返す。
@@ -349,7 +502,7 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
     return ROLES[Math.floor(Math.random() * ROLES.length)];
   }
 
-  const rerollDisabled = rolling || rerollingIndex !== null;
+  const rerollDisabled = busy;
 
   return (
     <>
@@ -361,11 +514,14 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
           <div className="mode-buttons">
             {MODE_OPTIONS.map((opt) => (
               <button
+                type="button"
                 key={opt.value}
                 className={
                   "count-buttons__btn" +
                   (mode === opt.value ? " count-buttons__btn--active" : "")
                 }
+                aria-pressed={mode === opt.value}
+                disabled={busy}
                 onClick={() => changeMode(opt.value)}
               >
                 {opt.label}
@@ -375,15 +531,63 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
         </div>
 
         <div className="field">
+          <span className="field__label">BANルーレット</span>
+          <div className="ban-settings">
+            <div className="mode-buttons">
+              {[false, true].map((enabled) => (
+                <button
+                  type="button"
+                  key={String(enabled)}
+                  className={
+                    "count-buttons__btn" +
+                    (banEnabled === enabled ? " count-buttons__btn--active" : "")
+                  }
+                  aria-pressed={banEnabled === enabled}
+                  disabled={busy}
+                  onClick={() => changeBanEnabled(enabled)}
+                >
+                  {enabled ? "BANあり" : "BANなし"}
+                </button>
+              ))}
+            </div>
+            {banEnabled && (
+              <div className="ban-settings__count">
+                <span>BAN投票候補数</span>
+                <div className="count-buttons">
+                  {[1, 2, 3].map((count) => (
+                    <button
+                      type="button"
+                      key={count}
+                      className={
+                        "count-buttons__btn" +
+                        (banCount === count ? " count-buttons__btn--active" : "")
+                      }
+                      aria-pressed={banCount === count}
+                      disabled={busy}
+                      onClick={() => changeBanCount(count)}
+                    >
+                      {count}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="field">
           <span className="field__label">人数</span>
           <div className="count-buttons">
             {[1, 2, 3, 4, 5].map((n) => (
               <button
+                type="button"
                 key={n}
                 className={
                   "count-buttons__btn" +
                   (slots.length === n ? " count-buttons__btn--active" : "")
                 }
+                aria-pressed={slots.length === n}
+                disabled={busy}
                 onClick={() => changeCount(n)}
               >
                 {n}
@@ -406,6 +610,7 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
                 />
                 <select
                   value={slot}
+                  disabled={busy}
                   onChange={(e) =>
                     changeSlot(i, e.target.value as SlotConstraint)
                   }
@@ -426,23 +631,41 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
             <ExcludePicker
               pokemon={pokemon}
               excludedIds={excludedIds}
-              onChange={setExcludedIds}
+              onChange={changeExcludedIds}
             />
           </div>
         )}
 
-        <button className="draw-btn" onClick={handleDraw} disabled={rolling}>
-          {rolling ? "抽選中…" : "🎲 抽選する"}
+        <button className="draw-btn" onClick={handleDraw} disabled={busy}>
+          {busy ? "処理中…" : "🎲 抽選する"}
         </button>
       </section>
 
       {error && <p className="error">{error}</p>}
 
+      {banEnabled && results && banSuggestions.length > 0 && (
+        <BanPanel
+          pokemon={pokemon}
+          suggestions={banSuggestions}
+          allyBanIds={allyBanIds}
+          opponentBanIds={opponentBanIds}
+          appliedBanIds={appliedBanIds}
+          disabled={busy}
+          message={banMessage}
+          onAllyChange={changeAllyBanIds}
+          onOpponentChange={changeOpponentBanIds}
+          onApply={handleApplyBans}
+        />
+      )}
+
       {results && (
         <section className="results" ref={resultsSectionRef}>
           {results.kind === "pokemon"
             ? results.items.map((r, i) => {
-                const isRolling = i >= lockedCount || i === rerollingIndex;
+                const isRolling =
+                  i >= lockedCount ||
+                  i === rerollingIndex ||
+                  banRerollingIndices.includes(i);
                 const showReroll = i < lockedCount;
                 const playerName = names[i]?.trim();
                 return (
@@ -509,7 +732,10 @@ export function Roulette({ pokemon }: { pokemon: Pokemon[] }) {
                 );
               })
             : results.items.map((role, i) => {
-                const isRolling = i >= lockedCount || i === rerollingIndex;
+                const isRolling =
+                  i >= lockedCount ||
+                  i === rerollingIndex ||
+                  banRerollingIndices.includes(i);
                 const showReroll = i < lockedCount && slots[i] === "any";
                 const playerName = names[i]?.trim();
                 return (

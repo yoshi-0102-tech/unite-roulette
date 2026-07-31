@@ -135,6 +135,31 @@ button {
   box-shadow: 0 4px 18px rgba(108, 140, 255, 0.4);
 }
 
+.ban-settings {
+  display: grid;
+  gap: 12px;
+}
+
+.ban-settings__count {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 107, 107, 0.2);
+  border-radius: 12px;
+  background: rgba(255, 107, 107, 0.05);
+  color: var(--text-dim);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.ban-settings__count .count-buttons__btn {
+  min-height: 38px;
+  padding: 8px 0;
+  font-size: 0.9rem;
+}
+
 /* プレイヤー行 */
 .slots {
   display: flex;
@@ -594,6 +619,154 @@ button {
   accent-color: var(--accent);
 }
 
+/* ===== BAN投票・確定BAN ===== */
+.ban-panel {
+  margin-bottom: 20px;
+  padding: 18px;
+  text-align: left;
+  border: 1px solid rgba(255, 107, 107, 0.3);
+  border-radius: 18px;
+  background:
+    linear-gradient(135deg, rgba(255, 107, 107, 0.1), rgba(192, 107, 255, 0.08)),
+    var(--glass);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.25);
+}
+
+.ban-panel__vote {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--glass-border);
+}
+
+.ban-panel__suggestions,
+.ban-panel__confirmed-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ban-panel__suggestion {
+  padding: 8px 16px;
+  border: 1px solid rgba(255, 107, 107, 0.45);
+  border-radius: 999px;
+  background: rgba(255, 107, 107, 0.14);
+  color: #ffd6d6;
+  font-weight: 800;
+  box-shadow: 0 0 18px rgba(255, 107, 107, 0.12);
+}
+
+.ban-panel__hint,
+.ban-panel__applied,
+.ban-panel__message {
+  margin: 10px 0 0;
+  color: var(--text-dim);
+  font-size: 0.78rem;
+  line-height: 1.6;
+}
+
+.ban-panel__inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.ban-panel__side {
+  display: grid;
+  align-content: start;
+  gap: 9px;
+  min-width: 0;
+}
+
+.ban-panel__side-label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-dim);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.ban-panel__side select {
+  min-width: 0;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  background: rgba(10, 14, 28, 0.72);
+  color: var(--text-h);
+  font-size: 1rem;
+}
+
+.ban-panel__confirmed-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 4px 5px 4px 11px;
+  border: 1px solid rgba(192, 107, 255, 0.35);
+  border-radius: 999px;
+  background: rgba(192, 107, 255, 0.12);
+  color: var(--text-h);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.ban-panel__confirmed-chip button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.ban-panel__empty {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-dim);
+  font-size: 0.78rem;
+}
+
+.ban-panel__apply {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 16px;
+  border: 1px solid rgba(255, 107, 107, 0.45);
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(255, 93, 93, 0.85), rgba(192, 107, 255, 0.85));
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: filter 0.15s, transform 0.12s;
+}
+
+.ban-panel__apply:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.ban-panel__apply:disabled,
+.ban-panel__confirmed-chip button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ban-panel__applied {
+  color: #e2c9ff;
+}
+
+.ban-panel__message {
+  padding: 9px 11px;
+  border: 1px solid rgba(108, 140, 255, 0.25);
+  border-radius: 9px;
+  background: rgba(108, 140, 255, 0.08);
+  color: var(--text);
+}
+
 /* ===== 抽選履歴 ===== */
 .history {
   margin-top: 24px;
@@ -928,6 +1101,11 @@ button {
     flex: 1 1 calc(50% - 4px);
     font-size: 0.85rem;
     padding: 12px 0;
+  }
+
+  .ban-settings__count,
+  .ban-panel__inputs {
+    grid-template-columns: 1fr;
   }
 
   .count-buttons__btn,

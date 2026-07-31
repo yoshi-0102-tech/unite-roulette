@@ -6,6 +6,16 @@ function pickRandom<T>(items: T[]): T {
   return items[index];
 }
 
+/** 元の配列を変更せず、要素をランダムな順番に並べる。 */
+function shuffle<T>(items: T[]): T[] {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
 /** 技候補からランダムに1つ選ぶ。まだ未登録なら「（未設定）」を返す。 */
 function pickMove(moves: string[]): string {
   return moves.length > 0 ? pickRandom(moves) : "（未設定）";
@@ -34,6 +44,45 @@ export type DrawOutcome =
   | { ok: true; results: DrawResult[] }
   | { ok: false; error: string };
 
+/** 制約の厳しい枠から探索し、成立する割り当てをランダムに1つ返す。 */
+function assignPokemon(
+  pool: Pokemon[],
+  slots: SlotConstraint[],
+): Pokemon[] | null {
+  const order = slots
+    .map((constraint, index) => ({ constraint, index }))
+    .sort((a, b) => {
+      const count = (constraint: SlotConstraint) =>
+        pool.filter((p) => constraint === "any" || p.role === constraint)
+          .length;
+      return count(a.constraint) - count(b.constraint);
+    });
+  const assigned = new Array<Pokemon>(slots.length);
+  const usedIds = new Set<string>();
+
+  function visit(position: number): boolean {
+    if (position === order.length) return true;
+    const { constraint, index } = order[position];
+    const candidates = shuffle(
+      pool.filter(
+        (p) =>
+          !usedIds.has(p.id) &&
+          (constraint === "any" || p.role === constraint),
+      ),
+    );
+
+    for (const pokemon of candidates) {
+      assigned[index] = pokemon;
+      usedIds.add(pokemon.id);
+      if (visit(position + 1)) return true;
+      usedIds.delete(pokemon.id);
+    }
+    return false;
+  }
+
+  return visit(0) ? assigned : null;
+}
+
 /**
  * チーム抽選のメイン処理。
  *
@@ -46,39 +95,96 @@ export type DrawOutcome =
  *  - 各ポケモンの move1 / move2 からそれぞれ1つずつランダムに技を選ぶ
  */
 export function drawTeam(pool: Pokemon[], slots: SlotConstraint[]): DrawOutcome {
-  const results: DrawResult[] = [];
-  const usedIds = new Set<string>(); // すでに選ばれたポケモンのID
+  const assigned = assignPokemon(pool, slots);
+  if (!assigned) {
+    return {
+      ok: false,
+      error:
+        "指定された人数・ロール条件に割り当てられるポケモンが足りません。データを増やすか、ロール指定をゆるめてください。",
+    };
+  }
 
-  for (let i = 0; i < slots.length; i++) {
-    const constraint = slots[i];
-
-    // まだ選ばれていない かつ しばりに合うポケモンだけに絞る
-    const candidates = pool.filter((p) => {
-      if (usedIds.has(p.id)) return false; // 重複除外
-      if (constraint === "any") return true; // おまかせ
-      return p.role === constraint; // ロール指定
-    });
-
-    if (candidates.length === 0) {
-      const label = constraint === "any" ? "おまかせ" : constraint;
-      return {
-        ok: false,
-        error: `${i + 1}人目（${label}）に割り当てられるポケモンが足りません。データを増やすか、ロール指定をゆるめてください。`,
-      };
-    }
-
-    const pokemon = pickRandom(candidates);
-    usedIds.add(pokemon.id);
-
+  const results = assigned.map((pokemon) => {
     const moves = pickMoves(pokemon);
-    results.push({
+    return {
       pokemon,
       chosenMove1: moves.move1,
       chosenMove2: moves.move2,
-    });
-  }
+    };
+  });
 
   return { ok: true, results };
+}
+
+/** BAN投票候補を、チーム結果などの禁止IDと重複しないように抽選する。 */
+export function drawBanCandidates(
+  pool: Pokemon[],
+  count: number,
+  forbiddenIds: Iterable<string> = [],
+): Pokemon[] | null {
+  const forbidden = new Set(forbiddenIds);
+  const seen = new Set<string>();
+  const candidates = pool.filter((p) => {
+    if (forbidden.has(p.id) || seen.has(p.id)) return false;
+    seen.add(p.id);
+    return true;
+  });
+  if (candidates.length < count) return null;
+  return shuffle(candidates).slice(0, count);
+}
+
+export type BannedSlotsOutcome =
+  | { ok: true; results: DrawResult[]; changedIndices: number[] }
+  | { ok: false; error: string };
+
+/** 確定BANに該当する枠だけを、他の枠を固定したまま一括で引き直す。 */
+export function redrawBannedSlots(
+  pool: Pokemon[],
+  slots: SlotConstraint[],
+  current: DrawResult[],
+  bannedIds: Iterable<string>,
+): BannedSlotsOutcome {
+  const banned = new Set(bannedIds);
+  const changedIndices = current
+    .map((result, index) => (banned.has(result.pokemon.id) ? index : -1))
+    .filter((index) => index >= 0);
+  if (changedIndices.length === 0) {
+    return { ok: true, results: current, changedIndices };
+  }
+
+  const fixedIds = new Set(
+    current
+      .filter((_, index) => !changedIndices.includes(index))
+      .map((result) => result.pokemon.id),
+  );
+  const available = pool.filter(
+    (p) => !banned.has(p.id) && !fixedIds.has(p.id),
+  );
+  const affectedSlots = changedIndices.map((index) => slots[index]);
+  if (affectedSlots.some((slot) => slot === undefined)) {
+    return { ok: false, error: "抽選時の人数・ロール条件が一致しません。" };
+  }
+
+  const assigned = assignPokemon(available, affectedSlots);
+  if (!assigned) {
+    return {
+      ok: false,
+      error:
+        "確定BANを除くと編成を作れません。除外を減らすか、ロール指定をゆるめてください。",
+    };
+  }
+
+  const results = [...current];
+  changedIndices.forEach((index, assignedIndex) => {
+    const pokemon = assigned[assignedIndex];
+    const moves = pickMoves(pokemon);
+    results[index] = {
+      pokemon,
+      chosenMove1: moves.move1,
+      chosenMove2: moves.move2,
+    };
+  });
+  return { ok: true, results, changedIndices };
 }
 
 /**
