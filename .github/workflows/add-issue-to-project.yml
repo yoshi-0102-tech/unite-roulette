@@ -1,0 +1,104 @@
+name: Add issues to Private development
+
+# The account's Actions budget must block paid usage at $0.
+# No checkout, dependency installation, build, cache, artifact, or schedule.
+on:
+  issues:
+    types: [opened, reopened, transferred]
+  push:
+    branches: [main]
+    paths: ['.github/workflows/add-issue-to-project.yml']
+  workflow_dispatch:
+    inputs:
+      backfill:
+        description: Add this repository's existing open issues
+        type: boolean
+        required: true
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: project-add-${{ github.repository }}-${{ github.event.issue.number || 'backfill' }}
+  cancel-in-progress: false
+
+jobs:
+  add:
+    if: github.repository_owner == 'yoshi-0102-tech'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    env:
+      GH_TOKEN: ${{ secrets.PROJECT_ADD_TOKEN }}
+      GH_HOST: github.com
+      GH_PROMPT_DISABLED: '1'
+      EXPECTED_OWNER: yoshi-0102-tech
+      PROJECT_NUMBER: '1'
+      BACKFILL: ${{ inputs.backfill || false }}
+    steps:
+      - name: Add Issue references
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail() { printf '%s\n' "$1" >&2; exit 1; }
+          [[ -n "${GH_TOKEN:-}" ]] || fail 'PROJECT_ADD_TOKEN is not configured.'
+          [[ "$GITHUB_REPOSITORY" == "$EXPECTED_OWNER/"* ]] || fail 'Unexpected repository owner.'
+          [[ "${GITHUB_REPOSITORY#*/}" =~ ^[A-Za-z0-9_.-]+$ ]] || fail 'Invalid repository name.'
+
+          # Verify identity before sending a private repository path.
+          login=$(gh api --hostname github.com --method GET user --jq .login 2>/dev/null) || fail 'Cannot verify GitHub identity.'
+          [[ "$login" == "$EXPECTED_OWNER" ]] || fail 'Personal account mismatch; no fallback allowed.'
+
+          if [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' || "$GITHUB_EVENT_NAME" == 'push' ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]; then
+              [[ "$BACKFILL" == 'true' ]] || fail 'Select backfill to add existing open issues.'
+            else
+              [[ "$GITHUB_REF" == 'refs/heads/main' ]] || fail 'Unexpected push branch.'
+            fi
+            urls=$(gh api --hostname github.com --method GET --paginate \
+              "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+              --jq '.[] | select(.pull_request == null) | .html_url' 2>/dev/null) || fail 'Issue enumeration failed; no items added.'
+          elif [[ "$GITHUB_EVENT_NAME" == 'issues' ]]; then
+            urls=$(jq -er --arg repo "$GITHUB_REPOSITORY" \
+              'select(.repository.full_name == $repo) | select(.action == "opened" or .action == "reopened" or .action == "transferred") | .issue | select(.pull_request == null) | .html_url | strings' \
+              "$GITHUB_EVENT_PATH") || fail 'Invalid issue event.'
+          else
+            fail 'Unsupported event.'
+          fi
+
+          # Validate the full batch before making any Project changes.
+          while IFS= read -r url; do
+            [[ -n "$url" ]] || continue
+            [[ "$url" == "https://github.com/$GITHUB_REPOSITORY/issues/"* ]] || fail 'Issue URL belongs to another repository.'
+            number=${url#"https://github.com/$GITHUB_REPOSITORY/issues/"}
+            [[ "$number" =~ ^[1-9][0-9]*$ ]] || fail 'Invalid Issue URL.'
+          done <<< "$urls"
+
+          # Query only this personal Project; avoid CLI owner-type inference.
+          # GraphQL variables intentionally remain literal.
+          # shellcheck disable=SC2016
+          project=$(gh api --hostname github.com graphql \
+            -f query='query($owner:String!,$number:Int!){user(login:$owner){projectV2(number:$number){id title url public}}}' \
+            -f owner="$EXPECTED_OWNER" -F number="$PROJECT_NUMBER" \
+            --jq '.data.user.projectV2' 2>/dev/null) || fail 'Cannot verify the personal Project.'
+          project_id=$(jq -er --arg url "https://github.com/users/$EXPECTED_OWNER/projects/$PROJECT_NUMBER" \
+            'select(.url == $url and .title == "Private development" and .public == false) | .id | strings | select(length > 0)' \
+            <<< "$project") || fail 'Unexpected Project or visibility.'
+
+          added=0
+          while IFS= read -r url; do
+            [[ -n "$url" ]] || continue
+            number=${url#"https://github.com/$GITHUB_REPOSITORY/issues/"}
+            issue=$(gh api --hostname github.com --method GET "repos/$GITHUB_REPOSITORY/issues/$number" \
+              --jq '{node_id,html_url,is_pr:has("pull_request")}' 2>/dev/null) || fail 'Cannot verify Issue identity.'
+            issue_id=$(jq -er --arg url "$url" \
+              'select(.html_url == $url and .is_pr == false) | .node_id | strings | select(length > 0)' \
+              <<< "$issue") || fail 'Unexpected Issue response.'
+            # shellcheck disable=SC2016
+            result_url=$(gh api --hostname github.com graphql \
+              -f query='mutation($project:ID!,$issue:ID!){addProjectV2ItemById(input:{projectId:$project,contentId:$issue}){item{content{... on Issue{url}}}}}' \
+              -f project="$project_id" -f issue="$issue_id" \
+              --jq '.data.addProjectV2ItemById.item.content.url' 2>/dev/null) || fail 'Project add failed; rerun to resume. Existing Issue references are reused.'
+            [[ "$result_url" == "$url" ]] || fail 'Project addition could not be verified.'
+            added=$((added + 1))
+          done <<< "$urls"
+          printf 'Personal Project verified; processed %s Issue references.\n' "$added"
